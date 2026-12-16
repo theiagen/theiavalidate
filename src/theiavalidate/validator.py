@@ -65,7 +65,10 @@ class Validator:
 
     @staticmethod
     def _mark_na(series: pd.Series, na_values: set[str]) -> pd.Series:
-        """Replace whole-cell na sentinels with NaN before parsing."""
+        """Strip leading/trailing whitespace from string cells, then replace
+        whole-cell na sentinels with NaN before parsing. Stripping first means
+        " NA" and whitespace-only cells are caught as null too."""
+        series = series.map(lambda c: c.strip() if isinstance(c, str) else c)
         return series.mask(series.isin(na_values))
 
 

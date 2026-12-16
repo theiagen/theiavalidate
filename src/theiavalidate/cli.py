@@ -106,6 +106,14 @@ def main() -> None:
     help="Output filename prefix.",
 )
 @click.option(
+    "--title",
+    help=(
+        "Report title, e.g. the workflow being compared "
+        "('TheiaProk Illumina PE v4.1.0 vs v4.2.0'). Shown above the table names "
+        "in the HTML and PDF reports."
+    ),
+)
+@click.option(
     "--html/--no-html", default=True, show_default=True, help="Write an HTML report."
 )
 @click.option(
@@ -126,6 +134,7 @@ def validate(
     key2: str | None,
     outdir: Path,
     prefix: str,
+    title: str | None,
     html: bool,
     pdf: bool,
 ) -> None:
@@ -143,7 +152,9 @@ def validate(
         result = compare_tables(
             left, right, config, left_name=table1.name, right_name=table2.name
         )
-        result.write(str(outdir), prefix=prefix, tsv=True, html=html, pdf=pdf)
+        result.write(
+            str(outdir), prefix=prefix, tsv=True, html=html, pdf=pdf, title=title
+        )
     except (OSError, ValueError) as err:
         raise click.ClickException(str(err))
 

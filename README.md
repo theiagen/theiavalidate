@@ -99,6 +99,10 @@ columns:
     method: exact
     type: set[str]         # order-independent set equality
     delimiter: ","
+  pango_lineage:
+    method: exact
+    type: set[str]
+    delimiter: [",", ";"]  # split on any of these
 ```
 
 - `method`: how to compare a column
@@ -106,7 +110,7 @@ columns:
 - `mappings`: `na_values`, `delimiter`/`parse`
 - `any_of`: list of `method` branches; a cell passes if **any** branch passes
 - `all_of`: list of `method` branches; a cell passes only if **every** branch passes
-- `delimiter`: custom delimiter for `method: exact` with `type: set[str]`
+- `delimiter`: custom delimiter for `method: exact` with `type: set[str]`; give a list (e.g. `[",", ";"]`) to split on any of several
 
 ## Methods
 

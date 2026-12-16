@@ -195,6 +195,7 @@ class ComparisonResult:
         tsv: bool = True,
         html: bool = False,
         pdf: bool = False,
+        title: Optional[str] = None,
     ) -> Path:
         """Write artifacts. TSV here; html/pdf delegate to reporting.py (later)."""
         out = Path(outdir)
@@ -205,6 +206,8 @@ class ComparisonResult:
             if not diffs.empty:
                 diffs.to_csv(out / f"{prefix}_differences.tsv", sep="\t")
         if html or pdf:
-            reporting.render(self, out, prefix=prefix, html=html, pdf=pdf)
+            reporting.render(
+                self, out, prefix=prefix, html=html, pdf=pdf, title=title
+            )
 
         return out

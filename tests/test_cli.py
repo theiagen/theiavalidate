@@ -144,3 +144,16 @@ class TestValidateExitCodes:
              "--outdir", str(tmp_path), "--prefix", "run", "--no-html"],
         )
         assert (tmp_path / "run_summary.tsv").exists()
+
+    def test_title_in_html_report(self, tmp_path):
+        left, right = _tables(tmp_path)
+        cfg = _config(tmp_path)
+        CliRunner().invoke(
+            main,
+            ["validate", str(left), str(right), "--config", str(cfg),
+             "--outdir", str(tmp_path), "--prefix", "run",
+             "--title", "TheiaProk <PE> v4.1.0 vs v4.2.0"],
+        )
+        report = (tmp_path / "run_report.html").read_text()
+        assert "<h1>TheiaProk &lt;PE&gt; v4.1.0 vs v4.2.0</h1>" in report
+        assert f"<p class='tables'>{left.name} vs {right.name}</p>" in report
