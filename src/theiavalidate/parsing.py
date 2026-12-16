@@ -28,13 +28,19 @@ def _is_null(cell: object) -> bool:
     return pd.isna(cell)
 
 
-def _split(series: pd.Series, delimiter: str) -> pd.Series:
-    """Split each cell on a literal delimiter into a stripped list of elements."""
+def _split(series: pd.Series, delimiter: str | list[str]) -> pd.Series:
+    """Split each cell on a literal delimiter (or any of several) into a stripped
+    list of elements."""
+    delimiters = [delimiter] if isinstance(delimiter, str) else delimiter
+    # longest first so e.g. "; " wins over ";" when both are given
+    rx = re.compile(
+        "|".join(re.escape(d) for d in sorted(delimiters, key=len, reverse=True))
+    )
 
     def split_cell(cell: object) -> object:
         if _is_null(cell):
             return cell
-        parts = (p.strip() for p in str(cell).split(delimiter))
+        parts = (p.strip() for p in rx.split(str(cell)))
         return [p for p in parts if p != ""]
 
     return series.map(split_cell)

@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 from functools import lru_cache
-from typing import Optional
+from typing import Optional, Union
 
 import yaml
 from pydantic import (
@@ -161,7 +161,8 @@ class ParseSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     method: str  # "delimiter" | "regex"
-    pattern: Optional[str] = None  # the delimiter string, or the regex
+    # the delimiter string (or a list of delimiters, any of which splits), or the regex
+    pattern: Optional[Union[str, list[str]]] = None
     field: Optional[str] = None  # named regex group to extract
 
     @field_validator("method")
@@ -173,8 +174,12 @@ class ParseSpec(BaseModel):
 
     @model_validator(mode="after")
     def _requirements(self) -> "ParseSpec":
-        if not self.pattern:
+        if not self.pattern or (
+            isinstance(self.pattern, list) and not all(self.pattern)
+        ):
             raise ValueError(f"parse method {self.method!r} requires a `pattern`")
+        if self.method == "regex" and isinstance(self.pattern, list):
+            raise ValueError("parse method 'regex' takes a single `pattern`, not a list")
         if self.method == "regex" and not self.field:
             raise ValueError(
                 "parse method 'regex' requires a `field` (the named group to extract)"
@@ -228,7 +233,7 @@ class ColumnSpec(BaseModel):
     threshold: Optional[float] = None
     any_of: Optional[list[MethodSpec]] = None
     all_of: Optional[list[MethodSpec]] = None
-    delimiter: Optional[str] = None
+    delimiter: Optional[Union[str, list[str]]] = None  # one or several delimiters
     parse: Optional[ParseSpec] = None
     mappings: list[str] = []  # alternate source column names in either table
     na_values: Optional[list[str]] = None  # per-column extension of the global set

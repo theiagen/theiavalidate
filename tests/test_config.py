@@ -174,6 +174,14 @@ class TestColumnSpec:
         with pytest.raises(ValidationError, match="meaningless for scalar"):
             ColumnSpec(name="c", type="str", method="exact", delimiter=",")
 
+    def test_delimiter_list(self):
+        spec = ColumnSpec(name="c", type="set[str]", method="exact", delimiter=[",", ";"])
+        assert spec.effective_parse.pattern == [",", ";"]
+
+    def test_regex_rejects_pattern_list(self):
+        with pytest.raises(ValidationError, match="single `pattern`"):
+            ParseSpec(method="regex", pattern=["a", "b"], field="x")
+
     def test_effective_parse_from_delimiter(self):
         spec = ColumnSpec(name="c", type="set[str]", method="exact", delimiter="|")
         parse = spec.effective_parse

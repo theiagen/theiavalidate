@@ -23,7 +23,8 @@ uv run --project . python "$DIR/make_fixtures.py"
 uv run --project . theiavalidate validate \
     "$DIR/fail/left.tsv" "$DIR/fail/right.tsv" \
     --config "$DIR/showcase.yaml" \
-    --outdir "$OUT" --prefix showcase_fail || true
+    --outdir "$OUT" --prefix showcase_fail \
+    --title "Showcase workflow v1.0.0 vs v1.1.0" || true
 
 # 3. Render the passing report.
 uv run --project . theiavalidate validate \

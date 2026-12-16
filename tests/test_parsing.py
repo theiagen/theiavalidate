@@ -23,6 +23,11 @@ class TestParseSeries:
         out = parse_series(s, ParseSpec(method="delimiter", pattern=","))
         assert out["k"] == ["a", "b"]
 
+    def test_multiple_delimiters(self):
+        s = pd.Series({"k": "a, b;c ;; d"})
+        out = parse_series(s, ParseSpec(method="delimiter", pattern=[",", ";"]))
+        assert out["k"] == ["a", "b", "c", "d"]
+
     def test_delimiter_preserves_null(self):
         s = pd.Series({"k": np.nan})
         out = parse_series(s, ParseSpec(method="delimiter", pattern=","))

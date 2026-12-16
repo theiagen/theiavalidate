@@ -55,6 +55,18 @@ class TestNaHandling:
         result = compare_tables(left, right, _cfg({"x": {"method": "exact"}}, key="id"))
         assert not result.passed
 
+    def test_scalar_whitespace_stripped(self):
+        left = pd.DataFrame({"id": ["a"], "x": ["Salmonella \r"]})
+        right = pd.DataFrame({"id": ["a"], "x": [" Salmonella"]})
+        result = compare_tables(left, right, _cfg({"x": {"method": "exact"}}, key="id"))
+        assert result.passed
+
+    def test_padded_na_becomes_null(self):
+        left = pd.DataFrame({"id": ["a"], "x": [" NA "]})
+        right = pd.DataFrame({"id": ["a"], "x": ["   "]})
+        result = compare_tables(left, right, _cfg({"x": {"method": "exact"}}, key="id"))
+        assert result.passed
+
     def test_per_column_na_extension(self):
         left = pd.DataFrame({"id": ["a"], "x": ["MISSING"]})
         right = pd.DataFrame({"id": ["a"], "x": [""]})
