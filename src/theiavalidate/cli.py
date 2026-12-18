@@ -114,6 +114,20 @@ def main() -> None:
     ),
 )
 @click.option(
+    "--label1",
+    help=(
+        "Short name for TABLE1 in column headers, e.g. 'v4-1-0' "
+        "(default: TABLE1's filename)."
+    ),
+)
+@click.option(
+    "--label2",
+    help=(
+        "Short name for TABLE2 in column headers, e.g. 'v4-2-0' "
+        "(default: TABLE2's filename)."
+    ),
+)
+@click.option(
     "--html/--no-html", default=True, show_default=True, help="Write an HTML report."
 )
 @click.option(
@@ -135,6 +149,8 @@ def validate(
     outdir: Path,
     prefix: str,
     title: str | None,
+    label1: str | None,
+    label2: str | None,
     html: bool,
     pdf: bool,
 ) -> None:
@@ -143,6 +159,11 @@ def validate(
         raise click.UsageError("provide exactly one of --config or --preset")
     if config_path is not None and (preset_dir is not None or refresh):
         raise click.UsageError("--preset-dir/--refresh only apply with --preset")
+    if (label1 or table1.name) == (label2 or table2.name):
+        # identical labels would collide in the differences table's headers
+        raise click.UsageError(
+            "TABLE1 and TABLE2 need different labels: set --label1/--label2"
+        )
 
     try:
         config = _load_config(config_path, preset, preset_dir, preset_ref, refresh)
@@ -150,7 +171,13 @@ def validate(
         left = _read_table(table1)
         right = _read_table(table2)
         result = compare_tables(
-            left, right, config, left_name=table1.name, right_name=table2.name
+            left,
+            right,
+            config,
+            left_name=table1.name,
+            right_name=table2.name,
+            left_label=label1,
+            right_label=label2,
         )
         result.write(
             str(outdir), prefix=prefix, tsv=True, html=html, pdf=pdf, title=title

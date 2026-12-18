@@ -68,13 +68,14 @@ def resolve_preset(
     name = _normalize_name(name)
 
     if preset_dir is not None:
-        path = Path(preset_dir) / f"{name}.yaml"
-        if not path.is_file():
-            raise ValueError(
-                f"preset {name!r} not found in {os.fspath(preset_dir)!r} "
-                f"(expected {path})"
-            )
-        return path
+        candidates = [Path(preset_dir) / f"{name}{ext}" for ext in (".yaml", ".yml")]
+        for path in candidates:
+            if path.is_file():
+                return path
+        raise ValueError(
+            f"preset {name!r} not found in {os.fspath(preset_dir)!r} "
+            f"(expected {' or '.join(map(str, candidates))})"
+        )
 
     cached = _cache_dir(ref) / f"{name}.yaml"
     if cached.is_file() and not refresh:

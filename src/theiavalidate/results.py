@@ -23,6 +23,8 @@ class ColumnResult:
     comparator decides their representation.
     `measures` carries per-row numerics (e.g. percent_diff) surfaced per differing
     comparison in `differences_df`.
+    `populated_left`/`populated_right` mark which cells hold a value (after
+    na_values); without them every row counts as populated.
     """
 
     column: str
@@ -31,10 +33,35 @@ class ColumnResult:
     left: pd.Series  # differing rows only, indexed by key
     right: pd.Series
     measures: Optional[pd.DataFrame] = None  # per-key numerics, indexed by key
+    populated_left: Optional[pd.Series] = None  # bool, indexed by key
+    populated_right: Optional[pd.Series] = None
 
     @property
-    def n_compared(self) -> int:
+    def n_rows(self) -> int:
+        """Shared rows, populated or not."""
         return int(len(self.passed))
+
+    def _populated(self, mask: Optional[pd.Series]) -> pd.Series:
+        if mask is None:
+            return pd.Series(True, index=self.passed.index)
+        return mask.astype(bool)
+
+    @property
+    def n_populated_left(self) -> int:
+        return int(self._populated(self.populated_left).sum())
+
+    @property
+    def n_populated_right(self) -> int:
+        return int(self._populated(self.populated_right).sum())
+
+    @property
+    def n_populated_either(self) -> int:
+        """Rows with a value in at least one table: the rows that can differ.
+        Rows empty in both tables pass and are not counted here."""
+        either = self._populated(self.populated_left) | self._populated(
+            self.populated_right
+        )
+        return int(either.sum())
 
     @property
     def n_differences(self) -> int:
@@ -56,12 +83,34 @@ class ComparisonResult:
     columns: dict[str, ColumnResult]
     left_name: str = "table1"
     right_name: str = "table2"
+    # short names for column headers (summary, differences); default to the names
+    left_label: Optional[str] = None
+    right_label: Optional[str] = None
     rows_only_left: list = field(default_factory=list)
     rows_only_right: list = field(default_factory=list)
     columns_only_left: list[str] = field(default_factory=list)
     columns_only_right: list[str] = field(default_factory=list)
     # configured columns that couldn't be resolved: column -> "left"|"right"|"both"
     missing_columns: dict[str, str] = field(default_factory=dict)
+    # shared rows empty in every compared column: key -> "left"|"right"|"both".
+    # A warning only; it does not fail the gate.
+    all_empty_rows: dict = field(default_factory=dict)
+    # compared columns on the shared rows, as read (before na_values, parsing
+    # or comparison); feeds `raw_differences_df`
+    raw_left: Optional[pd.DataFrame] = field(default=None, repr=False)
+    raw_right: Optional[pd.DataFrame] = field(default=None, repr=False)
+
+    def __post_init__(self):
+        if self.left_label is None:
+            self.left_label = self.left_name
+        if self.right_label is None:
+            self.right_label = self.right_name
+
+    @property
+    def n_rows(self) -> int:
+        """Rows shared by both tables (0 when no column was compared)."""
+        first = next(iter(self.columns.values()), None)
+        return first.n_rows if first is not None else 0
 
     @property
     def passed(self) -> bool:
@@ -86,14 +135,25 @@ class ComparisonResult:
             {
                 "column": name,
                 "method": column.method,
-                "n_compared": column.n_compared,
+                "n_rows": column.n_rows,
+                "n_populated_left": column.n_populated_left,
+                "n_populated_right": column.n_populated_right,
+                "n_populated_either": column.n_populated_either,
                 "n_differences": column.n_differences,
             }
             for name, column in self.columns.items()
         ]
         # explicit columns so an empty result (no columns compared) still has the
         # "column" index to set, rather than raising.
-        cols = ["column", "method", "n_compared", "n_differences"]
+        cols = [
+            "column",
+            "method",
+            "n_rows",
+            "n_populated_left",
+            "n_populated_right",
+            "n_populated_either",
+            "n_differences",
+        ]
         return pd.DataFrame(rows, columns=cols).set_index("column")
 
     def differences_df(self) -> pd.DataFrame:
@@ -105,14 +165,44 @@ class ComparisonResult:
             if column.n_differences == 0:
                 continue
             data = {
-                (name, self.left_name): column.left,
-                (name, self.right_name): column.right,
+                (name, self.left_label): column.left,
+                (name, self.right_label): column.right,
             }
             percent = column.percent_diff
             if percent is not None:
                 # restrict to the differing rows so we don't reintroduce passing rows
                 data[(name, "percent_diff")] = percent.reindex(column.left.index)
             frames.append(pd.DataFrame(data))
+        if not frames:
+            return pd.DataFrame()
+        out = pd.concat(frames, axis=1)
+        out.columns = pd.MultiIndex.from_tuples(out.columns, names=["column", "table"])
+        out.index.name = self.key
+        return out
+
+    def raw_differences_df(self) -> pd.DataFrame:
+        """Original values wherever the two tables are not an exact match, in
+        the `differences_df` layout (cells that match are left blank). Unlike
+        `differences_df`, no comparison method is applied, so this also shows
+        differences a method tolerates or normalizes away: values within a
+        percent_diff threshold, reordered sets, different NA spellings."""
+        if self.raw_left is None or self.raw_right is None:
+            return pd.DataFrame()
+        frames = []
+        for name in self.columns:
+            left, right = self.raw_left[name], self.raw_right[name]
+            same = (left == right) | (left.isna() & right.isna())
+            if same.all():
+                continue
+            idx = same.index[~same]
+            frames.append(
+                pd.DataFrame(
+                    {
+                        (name, self.left_label): left.loc[idx],
+                        (name, self.right_label): right.loc[idx],
+                    }
+                )
+            )
         if not frames:
             return pd.DataFrame()
         out = pd.concat(frames, axis=1)
@@ -141,8 +231,8 @@ class ComparisonResult:
                         self.key: key,
                         "column": name,
                         "method": column.method,
-                        self.left_name: column.left.get(key),
-                        self.right_name: column.right.get(key),
+                        self.left_label: column.left.get(key),
+                        self.right_label: column.right.get(key),
                         "percent_diff": (
                             percent.get(key) if percent is not None else None
                         ),
@@ -152,8 +242,8 @@ class ComparisonResult:
             self.key,
             "column",
             "method",
-            self.left_name,
-            self.right_name,
+            self.left_label,
+            self.right_label,
             "percent_diff",
         ]
         df = pd.DataFrame(rows, columns=cols)
@@ -168,6 +258,8 @@ class ComparisonResult:
             "key": self.key,
             "passed": self.passed,
             "tables": {"left": self.left_name, "right": self.right_name},
+            "labels": {"left": self.left_label, "right": self.right_label},
+            "n_rows": self.n_rows,
             "exclusive_rows": {
                 "left": list(self.rows_only_left),
                 "right": list(self.rows_only_right),
@@ -177,10 +269,13 @@ class ComparisonResult:
                 "right": list(self.columns_only_right),
             },
             "missing_columns": dict(self.missing_columns),
+            "warnings": {"all_empty_rows": dict(self.all_empty_rows)},
             "columns": {
                 name: {
                     "method": column.method,
-                    "n_compared": column.n_compared,
+                    "n_populated_left": column.n_populated_left,
+                    "n_populated_right": column.n_populated_right,
+                    "n_populated_either": column.n_populated_either,
                     "n_differences": column.n_differences,
                 }
                 for name, column in self.columns.items()
@@ -205,6 +300,9 @@ class ComparisonResult:
             diffs = self.differences_df()
             if not diffs.empty:
                 diffs.to_csv(out / f"{prefix}_differences.tsv", sep="\t")
+            raw = self.raw_differences_df()
+            if not raw.empty:
+                raw.to_csv(out / f"{prefix}_differences_raw.tsv", sep="\t")
         if html or pdf:
             reporting.render(
                 self, out, prefix=prefix, html=html, pdf=pdf, title=title

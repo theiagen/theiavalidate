@@ -18,6 +18,17 @@ class TestLocalPresetDir:
         path = presets.resolve_preset("theiaprok_pe.yaml", preset_dir=tmp_path)
         assert path == tmp_path / "theiaprok_pe.yaml"
 
+    @pytest.mark.parametrize("name", ["theiaprok_pe", "theiaprok_pe.yml", "theiaprok_pe.yaml"])
+    def test_reads_yml_from_dir(self, tmp_path, name):
+        (tmp_path / "theiaprok_pe.yml").write_text("key: id\n")
+        path = presets.resolve_preset(name, preset_dir=tmp_path)
+        assert path == tmp_path / "theiaprok_pe.yml"
+
+    def test_yaml_preferred_over_yml(self, tmp_path):
+        (tmp_path / "p.yaml").write_text("key: id\n")
+        (tmp_path / "p.yml").write_text("key: other\n")
+        assert presets.resolve_preset("p", preset_dir=tmp_path) == tmp_path / "p.yaml"
+
     def test_missing_preset_errors(self, tmp_path):
         with pytest.raises(ValueError, match="not found"):
             presets.resolve_preset("nope", preset_dir=tmp_path)

@@ -168,3 +168,4 @@ tests/report_showcase/fail
 tests/report_showcase/files
 tests/report_showcase/out
 tests/report_showcase/pass
+tests/phb/theiaprok/out

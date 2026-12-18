@@ -200,4 +200,6 @@ def compare_column(left: pd.Series, right: pd.Series, spec: ColumnSpec) -> Colum
         left=left_disparity,
         right=right_disparity,
         measures=pd.DataFrame(measures) if measures else None,
+        populated_left=left.notna(),
+        populated_right=right.notna(),
     )
