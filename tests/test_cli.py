@@ -157,3 +157,31 @@ class TestValidateExitCodes:
         report = (tmp_path / "run_report.html").read_text()
         assert "<h1>TheiaProk &lt;PE&gt; v4.1.0 vs v4.2.0</h1>" in report
         assert f"<p class='tables'>{left.name} vs {right.name}</p>" in report
+
+
+class TestLabels:
+    def test_labels_in_html_report(self, tmp_path):
+        left, right = _tables(tmp_path, right_len="200")
+        cfg = _config(tmp_path)
+        CliRunner().invoke(
+            main,
+            ["validate", str(left), str(right), "--config", str(cfg),
+             "--outdir", str(tmp_path), "--prefix", "run",
+             "--label1", "v1", "--label2", "v2"],
+        )
+        report = (tmp_path / "run_report.html").read_text()
+        assert "Shown below as <code>v1</code> and <code>v2</code>." in report
+        assert "<th>v1</th><th>v2</th>" in report
+        diffs = (tmp_path / "run_differences.tsv").read_text()
+        assert "\tv1\tv2" in diffs
+
+    def test_same_labels_rejected(self, tmp_path):
+        left, right = _tables(tmp_path)
+        cfg = _config(tmp_path)
+        res = CliRunner().invoke(
+            main,
+            ["validate", str(left), str(right), "--config", str(cfg),
+             "--outdir", str(tmp_path), "--label1", "v", "--label2", "v"],
+        )
+        assert res.exit_code != 0
+        assert "different labels" in res.output

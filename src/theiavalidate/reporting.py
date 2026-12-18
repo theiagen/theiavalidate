@@ -14,6 +14,7 @@ from importlib import metadata, resources
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
+import pandas as pd
 import pdfkit
 
 if TYPE_CHECKING:
@@ -35,6 +36,8 @@ main { padding: 24px 32px 32px; }
 h1 { font-size: 22px; line-height: 1.25; margin: 0 0 2px; color: #116eb7; }
 .tables { font-size: 16px; font-weight: 600; color: #0d5a97; margin: 0 0 2px; }
 .subtitle { color: #595959; margin: 0 0 18px; font-size: 13px; }
+.labels { color: #595959; margin: 0 0 2px; font-size: 13px; }
+.labels code { background: #eaf2f9; color: #0d5a97; padding: 0 4px; border-radius: 3px; }
 .banner { display: inline-block; padding: 7px 16px; border-radius: 4px;
           font-weight: 700; font-size: 12px; letter-spacing: 0.05em;
           text-transform: uppercase; margin-bottom: 24px; }
@@ -62,13 +65,20 @@ table.tv-summary th, table.tv-summary td { white-space: nowrap; width: 1%; }
 /* Notes wrap within the window: a small min-width (a large one pushes the table
    past the viewport on narrow windows) and break-anywhere so an unbroken string
    such as a gs:// path wraps too. */
-table.tv-summary tr > *:last-child { width: auto; min-width: 150px;
+table.tv-summary tr > td:last-child, table.tv-summary th.tv-notes-h { width: auto; min-width: 150px;
                                      white-space: pre-wrap; overflow-wrap: anywhere;
                                      word-break: break-word; }
 table.tv-summary.tv-resized th, table.tv-summary.tv-resized td {
     white-space: normal; overflow-wrap: anywhere; }
 /* The first column holds the compared column name — bold it. */
 table.tv-summary td:first-child { font-weight: 700; }
+/* Two-row header: "populated in" spans the two per-table count columns. */
+table.tv-summary th.tv-span { text-align: center; border-bottom: 1px solid #c9d9e8; }
+table.tv-summary th { vertical-align: middle; }
+table.tv-table td.num { text-align: right; }
+/* Columns empty in both tables: nothing was compared, so greyed out, not green. */
+table.tv-summary tr.tv-dim td, table.tv-summary tr.tv-dim:nth-child(even) td {
+    color: #9a9a9a; background: #fafafa; }
 
 /* Differences: a tidy 'one differing cell per row' table. Fixed layout keeps it
    to the page width — long values wrap in the two value columns rather than
@@ -78,13 +88,50 @@ table.tv-summary td:first-child { font-weight: 700; }
 table.tv-diff { table-layout: fixed; width: 100%; }
 table.tv-diff th, table.tv-diff td { white-space: normal; word-break: break-word;
                                      vertical-align: top; }
+table.tv-diff th { vertical-align: middle; }
 table.tv-diff tr > *:nth-child(1) { width: 150px; }
 table.tv-diff tr > *:nth-child(2) { width: 170px; color: #0d5a97; }
 table.tv-diff tr > *:nth-child(3) { width: 90px; }
-table.tv-diff tr > *:nth-child(6) { width: 70px; text-align: right; }
+/* percent_diff: the last column has no resize handle, so it is sized to fit
+   its header and sort arrow on one line. */
+table.tv-diff tr > *:nth-child(6) { width: 110px; text-align: right; }
+table.tv-diff th:nth-child(6) { white-space: nowrap; }
 table.tv-diff tr > td:nth-child(1), table.tv-diff tr > th:nth-child(1) {
     position: sticky; left: 0; background: #eaf2f9; font-weight: 600; z-index: 1; }
 table.tv-diff th:nth-child(1) { z-index: 3; }
+/* One header row per differing column, repeating its summary count. */
+table.tv-diff tr.tv-group td, table.tv-diff tr.tv-group:nth-child(even) td {
+    position: static; background: #eaf2f9; color: #0d5a97; font-weight: 600;
+    border-top: 2px solid #116eb7; }
+table.tv-diff tr.tv-group td span { font-weight: 400; color: #595959; }
+.tv-empty { color: #9a9a9a; font-style: italic; }
+.tv-diff-note { margin: 0 0 8px; font-size: 12px; max-width: 900px; }
+/* Striping restarts under each group row, white first, so the first row reads
+   clearly against the blue group row. tv-alt is set server-side and re-set by
+   the differences script after search/sort; the sticky first cell keeps its
+   own color. */
+table.tv-diff tr.tv-row > td:not(:first-child) { background: #ffffff; }
+table.tv-diff tr.tv-row.tv-alt > td:not(:first-child) { background: #f4f8fb; }
+/* Sort buttons fill the header cell; the arrow shows the current sort. */
+table.tv-diff th button.tv-sort { all: unset; cursor: pointer; display: block; width: 100%; }
+table.tv-diff th button.tv-sort:focus-visible { outline: 2px solid #116eb7; outline-offset: 2px; }
+table.tv-diff th button.tv-sort::after { content: '\\2195'; color: #9fb7cc; margin-left: 6px; font-size: 11px; }
+table.tv-diff th[aria-sort='ascending'] button.tv-sort::after { content: '\\25B2'; color: #116eb7; }
+table.tv-diff th[aria-sort='descending'] button.tv-sort::after { content: '\\25BC'; color: #116eb7; }
+.tv-tools { margin: 0 0 8px; font-size: 13px; }
+.tv-tools input { font: inherit; font-size: 13px; padding: 3px 8px; width: 300px; max-width: 100%;
+                  border: 1px solid #c9d4de; border-radius: 4px; }
+.tv-tools input:focus { outline: 2px solid #116eb7; outline-offset: -1px; }
+.tv-tools button { font: inherit; font-size: 13px; font-weight: 600; color: #ffffff;
+                   background: #116eb7; border: 0; border-radius: 4px; padding: 4px 12px;
+                   margin: 0 8px; cursor: pointer; }
+.tv-tools button:hover { background: #0d5a97; }
+.tv-tools .hint { color: #595959; font-size: 12px; }
+/* Warnings: samples empty in every compared column. */
+.warn { max-width: 900px; border: 1px solid #e9c46a; border-left: 4px solid #d39e00;
+        background: #fff8e1; border-radius: 4px; padding: 10px 14px; }
+.warn p { margin: 0 0 6px; }
+.warn ul { margin: 0; padding-left: 20px; }
 /* Prose is capped for readability; wide tables above are not. */
 .exclusives { max-width: 900px; }
 .exclusives p { margin: 6px 0; }
@@ -175,8 +222,19 @@ _RESIZE_JS = """
 (function () {
   function setup(table) {
     var wrap = table.parentNode;
-    var head = table.tHead && table.tHead.rows[0];
-    if (!wrap || !head) return;
+    if (!wrap || !table.tHead) return;
+    // Handles sit on the edges of a row with one cell per column. The
+    // summary's two-row header has no such row (its cells span rows and
+    // columns), so fall back to the first body row.
+    var ncols = 0, first = table.tHead.rows[0].cells;
+    for (var i = 0; i < first.length; i++) ncols += first[i].colSpan;
+    var head = null;
+    var candidates = [].slice.call(table.tHead.rows)
+      .concat(table.tBodies.length ? [].slice.call(table.tBodies[0].rows) : []);
+    for (var i = 0; i < candidates.length && !head; i++) {
+      if (candidates[i].cells.length === ncols) head = candidates[i];
+    }
+    if (!head) return;
     var cells = head.cells, handles = [], cols = null;
 
     function locked() { return cols !== null; }
@@ -311,6 +369,8 @@ _NOTES_JS = """
   var btn = document.getElementById('tv-save-notes');
   if (!btn) return;
   btn.addEventListener('click', function () {
+    // the saved copy opens with every difference shown, in the default order
+    if (window.tvDiffReset) window.tvDiffReset();
     var root = document.documentElement.cloneNode(true);
 
     var live = document.querySelectorAll('.review input, .review select, .review textarea');
@@ -396,6 +456,106 @@ _NOTES_JS = """
 """
 
 
+# Search and sort for the differences table. Search hides rows whose sample,
+# column or values don't contain the text; sort reorders rows by a column
+# (ascending, descending, then back to the default grouped order). The column
+# group rows only make sense in that grouped order, so they hide under any other
+# sort. Rows are moved and hidden in place, never rebuilt, so the notes script
+# can reset the view (window.tvDiffReset) before saving a copy.
+_DIFF_JS = """
+(function () {
+  var table = document.querySelector('table.tv-diff');
+  var q = document.getElementById('tv-diff-q');
+  if (!table || !q || !table.tBodies.length) return;
+  var tbody = table.tBodies[0];
+  var count = document.getElementById('tv-diff-count');
+  var ths = table.tHead.rows[0].cells;
+  var rows = [], groups = {}, totals = {};
+  for (var i = 0; i < tbody.rows.length; i++) {
+    var tr = tbody.rows[i], col = tr.getAttribute('data-col');
+    if (tr.classList.contains('tv-group')) { groups[col] = tr; continue; }
+    var text = [];
+    for (var j = 0; j < tr.cells.length; j++) {
+      if (!tr.cells[j].hasAttribute('data-empty')) text.push(tr.cells[j].textContent);
+    }
+    rows.push({tr: tr, i: rows.length, col: col, text: text.join('\\n').toLowerCase()});
+    totals[col] = (totals[col] || 0) + 1;
+  }
+  var sortK = null, sortD = 1;
+
+  function val(r, k) {
+    var c = r.tr.cells[k];
+    if (c.hasAttribute('data-empty') || c.textContent === '') return null;
+    var v = c.getAttribute('data-v');
+    return v !== null ? parseFloat(v) : c.textContent;
+  }
+  // empty values sort last in either direction; ties keep the default order
+  function cmp(a, b) {
+    var x = val(a, sortK), y = val(b, sortK);
+    if (x === null || y === null) {
+      if (x === y) return a.i - b.i;
+      return x === null ? 1 : -1;
+    }
+    var r = typeof x === 'number' ? x - y
+          : String(x).localeCompare(String(y), undefined, {numeric: true});
+    return r * sortD || a.i - b.i;
+  }
+
+  function draw() {
+    var needle = q.value.trim().toLowerCase();
+    var order = rows.slice();
+    if (sortK !== null) order.sort(cmp);
+    var grouped = sortK === null || sortK === 1;
+    var shown = {}, n = 0, last = null, stripe = 0;
+    for (var c in groups) groups[c].style.display = 'none';
+    for (var i = 0; i < order.length; i++) {
+      var r = order[i];
+      var ok = !needle || r.text.indexOf(needle) !== -1;
+      r.tr.style.display = ok ? '' : 'none';
+      if (ok) { n++; shown[r.col] = (shown[r.col] || 0) + 1; }
+    }
+    for (var i = 0; i < order.length; i++) {
+      var r = order[i];
+      if (grouped && r.col !== last && groups[r.col]) {
+        last = r.col;
+        var g = groups[r.col];
+        tbody.appendChild(g);
+        if (shown[r.col]) g.style.display = '';
+        stripe = 0;
+        var s = g.querySelector('.tv-shown');
+        if (s) s.textContent = shown[r.col] < totals[r.col]
+          ? ' \u00b7 ' + shown[r.col] + ' shown' : '';
+      }
+      tbody.appendChild(r.tr);
+      if (r.tr.style.display !== 'none') r.tr.classList.toggle('tv-alt', stripe++ % 2 === 1);
+    }
+    for (var k = 0; k < ths.length; k++) {
+      if (k === sortK) ths[k].setAttribute('aria-sort', sortD > 0 ? 'ascending' : 'descending');
+      else ths[k].removeAttribute('aria-sort');
+    }
+    if (count) count.textContent = n + ' of ' + rows.length + ' differences';
+    // the table's height changed: re-fit the column resizer handles
+    window.dispatchEvent(new Event('resize'));
+  }
+
+  table.tHead.addEventListener('click', function (e) {
+    var b = e.target.closest('button.tv-sort');
+    if (!b) return;
+    var k = parseInt(b.parentNode.getAttribute('data-k'), 10);
+    if (sortK !== k) { sortK = k; sortD = 1; }
+    else if (sortD > 0) sortD = -1;
+    else sortK = null;
+    draw();
+  });
+  q.addEventListener('input', draw);
+  window.tvDiffReset = function () { q.value = ''; sortK = null; draw(); };
+  var reset = document.getElementById('tv-diff-reset');
+  if (reset) reset.addEventListener('click', window.tvDiffReset);
+  draw();
+})();
+"""
+
+
 def _asset_data_uri(name: str) -> str:
     """Base64-embed a packaged image so the report stays self-contained."""
     data = (resources.files("theiavalidate") / "assets" / name).read_bytes()
@@ -452,6 +612,11 @@ def _document(
         if title
         else f"<h1>{_esc(tables)}</h1>"
     )
+    if (result.left_label, result.right_label) != (result.left_name, result.right_name):
+        heading += (
+            f"<p class='labels'>Shown below as <code>{_esc(result.left_label)}</code>"
+            f" and <code>{_esc(result.right_label)}</code>.</p>"
+        )
     today = date.today().isoformat()
     symbol = _asset_data_uri("theiagen-symbol.png")
     return (
@@ -468,8 +633,9 @@ def _document(
         f"{_banner(result.passed)}"
         f"{_review_panel(interactive)}"
         f"{_summary_section(result, interactive=interactive)}"
-        f"{_differences_section(result)}"
+        f"{_differences_section(result, interactive=interactive)}"
         f"{_exclusives_section(result)}"
+        f"{_warnings_section(result)}"
         f"{_legend()}"
         "<p class='footer'>"
         f"<img class='symbol' src='{symbol}' alt=''>"
@@ -477,6 +643,7 @@ def _document(
         " · Theiagen Genomics</p>"
         "</main>"
         f"<script>{_RESIZE_JS}</script>"
+        f"{f'<script id=\'tv-diff-js\'>{_DIFF_JS}</script>' if interactive else ''}"
         f"{f'<script id=\'tv-notes-js\'>{_NOTES_JS}</script>' if interactive else ''}"
         "</body></html>"
     )
@@ -555,36 +722,35 @@ def _review_panel(interactive: bool) -> str:
 
 
 # n_differences heat scale. Green is reserved strictly for zero, so *any* nonzero
-# count is immediately distinguishable: differences ramp yellow (fewest) -> red
-# (most). Columns where every compared row differs get a distinct "critical"
-# color, flagging them for priority review regardless of the absolute count.
+# count is immediately distinguishable. Differences ramp yellow -> red by the
+# share of populated rows that differ (2 of 37 is near yellow, 2 of 4 halfway),
+# not by rank against other columns. Columns where every populated row
+# differs get a distinct "critical" color, flagging them for priority review.
+# Columns empty in both tables are greyed out instead (nothing to compare).
 _HEAT_GREEN = (198, 239, 206)
 _HEAT_YELLOW = (255, 235, 156)
 _HEAT_RED = (255, 199, 206)
 _HEAT_CRITICAL_BG = "#461274"
 _HEAT_CRITICAL_FG = "#ffffff"
+_DIM_BG = "#fafafa"
 
 
 def _lerp(a: tuple, b: tuple, t: float) -> tuple:
     return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
-def _diff_cell_style(n_diff: int, n_compared: int, max_diff: int) -> str:
-    """Inline style for an n_differences cell, per the heat scale above."""
-    if n_compared > 0 and n_diff == n_compared:
+def _diff_cell_style(n_diff: int, n_populated: int) -> str:
+    """Inline style for an n_differences cell, per the heat scale above.
+    `n_populated` is the rows populated in either table."""
+    if n_populated > 0 and n_diff == n_populated:
         return (
             f"background-color: {_HEAT_CRITICAL_BG}; "
             f"color: {_HEAT_CRITICAL_FG}; font-weight: 700;"
         )
     if n_diff <= 0:
         rgb = _HEAT_GREEN
-    elif max_diff <= 1:
-        # only single-difference columns present: give them the full "few" color
-        rgb = _HEAT_YELLOW
     else:
-        # ramp yellow (1 difference) -> red (the most differences)
-        t = (n_diff - 1) / (max_diff - 1)
-        rgb = _lerp(_HEAT_YELLOW, _HEAT_RED, t)
+        rgb = _lerp(_HEAT_YELLOW, _HEAT_RED, n_diff / n_populated)
     return f"background-color: rgb{rgb}; color: #1a1a1a;"
 
 
@@ -593,42 +759,52 @@ def _summary_section(result: "ComparisonResult", *, interactive: bool = True) ->
     if summary.empty:
         return "<h2>Summary</h2><p class='muted'>No columns compared.</p>"
 
-    diffs = summary["n_differences"].astype(int)
-    comps = summary["n_compared"].astype(int)
-    critical = (comps > 0) & (diffs == comps)
-    non_critical = diffs[~critical]
-    max_diff = int(non_critical.max()) if len(non_critical) else 0
-
-    # Swap each n_differences value for a unique sentinel, render, then splice a
-    # colored <td> back in. Sentinels use guillemets so HTML-escaping leaves them
-    # untouched; keeping escape on protects the real column names.
-    display = summary.copy()
-    display["notes"] = "«NOTES»"  # blank, for reviewers; spliced below
-    display["n_differences"] = display["n_differences"].astype(object)
-    replacements: list[tuple[str, str]] = []
-    for i, (idx, n) in enumerate(diffs.items()):
-        token = f"«DIFF{i}»"
-        display.loc[idx, "n_differences"] = token
-        style = _diff_cell_style(int(n), int(comps.loc[idx]), max_diff)
-        replacements.append((f"<td>{token}</td>", f'<td style="{style}">{n}</td>'))
-
-    # Render with the index as a normal first column (index=False) so its label,
-    # "column", sits in the single top header row. pandas' default index render
-    # pushes the index name down onto its own second header row.
-    html = display.reset_index().to_html(
-        classes="tv-table tv-summary", border=0, na_rep="", index=False
+    # Built by hand rather than with to_html: the two-row header ("populated
+    # in" over the two table labels) and per-cell heat styles are simpler here.
+    head = (
+        "<thead><tr><th rowspan='2'>column</th><th rowspan='2'>method</th>"
+        "<th class='tv-span' colspan='2'>populated in</th>"
+        "<th rowspan='2'>n_differences</th>"
+        "<th rowspan='2' class='tv-notes-h'>notes</th></tr>"
+        f"<tr><th>{_esc(result.left_label)}</th><th>{_esc(result.right_label)}</th>"
+        "</tr></thead>"
     )
-    for old, new in replacements:
-        html = html.replace(old, new)
     editable = " contenteditable='true'" if interactive else ""
-    html = html.replace("<td>«NOTES»</td>", f"<td class='tv-notes'{editable}></td>")
+    notes = f"<td class='tv-notes'{editable}></td>"
+    rows = []
+    for name, row in summary.iterrows():
+        n_diff, n_either = int(row["n_differences"]), int(row["n_populated_either"])
+        if n_either == 0:
+            rows.append(
+                f"<tr class='tv-dim'><td>{_esc(name)}</td><td>{_esc(row['method'])}</td>"
+                "<td class='num'>0</td><td class='num'>0</td>"
+                f"<td>empty in both</td>{notes}</tr>"
+            )
+            continue
+        style = _diff_cell_style(n_diff, n_either)
+        rows.append(
+            f"<tr><td>{_esc(name)}</td><td>{_esc(row['method'])}</td>"
+            f"<td class='num'>{int(row['n_populated_left'])}</td>"
+            f"<td class='num'>{int(row['n_populated_right'])}</td>"
+            f"<td class='num' style=\"{style}\">{n_diff}</td>"
+            f"{notes}</tr>"
+        )
+    html = (
+        "<table class='tv-table tv-summary'>"
+        f"{head}<tbody>{''.join(rows)}</tbody></table>"
+    )
+    context = (
+        f"<p class='muted'><b>{result.n_rows} samples</b> in both tables. "
+        "Populated counts are cells with a value; cells empty in both tables "
+        "pass and are not counted.</p>"
+    )
     bar = (
         "<p class='notes-bar'>Click a <b>notes</b> cell to type; save with "
         "<b>Save reviewed copy</b> at the top of the report.</p>"
         if interactive
         else ""
     )
-    return f"<h2>Summary</h2>{bar}{_table(html)}{_heat_legend()}"
+    return f"<h2>Summary</h2>{context}{bar}{_table(html)}{_heat_legend()}"
 
 
 def _heat_legend() -> str:
@@ -643,22 +819,119 @@ def _heat_legend() -> str:
         f"{swatch.format(bg='rgb%s' % (_HEAT_GREEN,))}none"
         f"{swatch.format(bg='rgb%s' % (_HEAT_YELLOW,))}some"
         f"{swatch.format(bg='rgb%s' % (_HEAT_RED,))}most"
-        f"{swatch.format(bg=_HEAT_CRITICAL_BG)}every compared row differs"
+        f"{swatch.format(bg=_HEAT_CRITICAL_BG)}every populated row differs"
+        f"{swatch.format(bg=_DIM_BG)}empty in both"
         "</p>"
     )
 
 
-def _differences_section(result: "ComparisonResult") -> str:
+def _is_null(value) -> bool:
+    return pd.api.types.is_scalar(value) and pd.isna(value)
+
+
+def _differences_section(
+    result: "ComparisonResult", *, interactive: bool = True
+) -> str:
     diffs = result.differences_long_df()
     if diffs.empty:
-        body = "<p class='muted'>No differences found.</p>"
-    else:
-        body = _table(
-            diffs.to_html(
-                classes="tv-table tv-diff", border=0, na_rep="", index=False
-            )
+        return "<h2>Differences</h2><p class='muted'>No differences found.</p>"
+
+    has_pct = "percent_diff" in diffs.columns
+    # "samplename" rather than the key column's own name, which for Terra
+    # exports is a long, table-specific entity id
+    heads = ["samplename", "column", "method", result.left_label, result.right_label]
+    if has_pct:
+        heads.append("percent_diff")
+    if interactive:
+        head = "".join(
+            f"<th data-k='{k}'><button type='button' class='tv-sort'>{_esc(h)}"
+            "</button></th>"
+            for k, h in enumerate(heads)
         )
-    return f"<h2>Differences</h2>{body}"
+    else:
+        head = "".join(f"<th>{_esc(h)}</th>" for h in heads)
+
+    def value_cell(value) -> str:
+        if _is_null(value):
+            return "<td data-empty='1'><span class='tv-empty'>empty</span></td>"
+        return f"<td>{_esc(value)}</td>"
+
+    rows, last, stripe = [], None, 0
+    for values in diffs.itertuples(index=False, name=None):
+        key, name, method, left, right = values[:5]
+        col = _esc(name)
+        if name != last:
+            # group row: the column's summary count, repeated where its rows start
+            last, stripe = name, 0
+            c = result.columns[name]
+            rows.append(
+                f"<tr class='tv-group' data-col='{col}'><td colspan='{len(heads)}'>"
+                f"{col} <span>\u00b7 {c.n_differences} of "
+                f"{c.n_populated_either} populated rows differ "
+                f"({_esc(result.left_label)}: {c.n_populated_left}, "
+                f"{_esc(result.right_label)}: {c.n_populated_right})"
+                "<span class='tv-shown'></span></span></td></tr>"
+            )
+        cells = (
+            f"<td>{_esc(key)}</td><td>{col}</td><td>{_esc(method)}</td>"
+            f"{value_cell(left)}{value_cell(right)}"
+        )
+        if has_pct:
+            pct = values[5]
+            cells += (
+                "<td class='num'></td>"
+                if _is_null(pct)
+                else f"<td class='num' data-v='{float(pct)!r}'>{float(pct):g}</td>"
+            )
+        alt = " tv-alt" if stripe % 2 else ""
+        stripe += 1
+        rows.append(f"<tr class='tv-row{alt}' data-col='{col}'>{cells}</tr>")
+
+    table = (
+        "<table class='tv-table tv-diff'>"
+        f"<thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+    )
+    tools = (
+        "<div class='tv-tools'>"
+        "<input type='search' id='tv-diff-q' placeholder='Search sample, column or value'"
+        " aria-label='Search differences'>"
+        "<button type='button' id='tv-diff-reset'>Reset</button>"
+        "<span class='hint' id='tv-diff-count'></span>"
+        "<span class='hint'> \u00b7 click a header to sort</span></div>"
+        if interactive
+        else ""
+    )
+    note = (
+        "<p class='muted tv-diff-note'><span class='tv-empty'>empty</span> means "
+        "the table has no value. Set columns (such as gene lists) show only the "
+        "items one table has that the other lacks.<br>Full values are in the "
+        "<code>_differences_raw.tsv</code> output.</p>"
+    )
+    return f"<h2>Differences</h2>{note}{tools}{_table(table)}"
+
+
+def _warnings_section(result: "ComparisonResult") -> str:
+    empty = result.all_empty_rows
+    if not empty:
+        return "<h2>Warnings</h2><p class='muted'>No warnings.</p>"
+    left, right = _esc(result.left_label), _esc(result.right_label)
+    reasons = {
+        "left": f"empty in {left}; its {right} values are listed as differences",
+        "right": f"empty in {right}; its {left} values are listed as differences",
+        "both": "empty in both tables; every comparison for this sample passes "
+        "because both sides are empty",
+    }
+    items = "".join(
+        f"<li><b>{_esc(key)}</b>: {reasons[where]}</li>" for key, where in empty.items()
+    )
+    n = len(empty)
+    lead = f"{n} sample is" if n == 1 else f"{n} samples are"
+    return (
+        "<h2>Warnings</h2><div class='warn'>"
+        f"<p><b>{lead} empty in every compared column</b> in at least one table. "
+        "This usually means the sample failed in that run.</p>"
+        f"<ul>{items}</ul></div>"
+    )
 
 
 def _exclusives_section(result: "ComparisonResult") -> str:

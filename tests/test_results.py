@@ -21,8 +21,19 @@ def _col(name, passed, left=None, right=None, measures=None):
 class TestColumnResult:
     def test_counts(self):
         col = _col("c", {"a": True, "b": False, "c": False})
-        assert col.n_compared == 3
+        assert col.n_rows == 3
         assert col.n_differences == 2
+        # no populated masks: every row counts as populated
+        assert col.n_populated_either == 3
+
+    def test_populated_counts(self):
+        col = _col("c", {"a": True, "b": False, "c": True})
+        col.populated_left = pd.Series({"a": False, "b": True, "c": False})
+        col.populated_right = pd.Series({"a": False, "b": False, "c": True})
+        assert col.n_rows == 3
+        assert col.n_populated_left == 1
+        assert col.n_populated_right == 1
+        assert col.n_populated_either == 2
 
     def test_percent_diff_present(self):
         measures = pd.DataFrame({"percent_diff": pd.Series({"a": 0.1})})
@@ -86,6 +97,17 @@ class TestFrames:
         clean = ComparisonResult(key="id", columns={"ok": _col("ok", {"a": True})})
         assert clean.differences_df().empty
 
+    def test_labels_replace_names_in_headers(self):
+        cols = {"bad": _col("bad", {"b": False}, {"b": "1"}, {"b": "2"})}
+        result = ComparisonResult(
+            key="id", columns=cols, left_name="run_v1.tsv", right_name="run_v2.tsv",
+            left_label="v1", right_label="v2",
+        )
+        assert ("bad", "v1") in result.differences_df().columns
+        assert {"v1", "v2"} <= set(result.differences_long_df().columns)
+        assert result.to_dict()["labels"] == {"left": "v1", "right": "v2"}
+        assert result.to_dict()["tables"] == {"left": "run_v1.tsv", "right": "run_v2.tsv"}
+
     def test_differences_long_df(self):
         long = self._result().differences_long_df()
         assert list(long["column"]) == ["bad"]
@@ -106,6 +128,10 @@ class TestToDict:
         assert d["exclusive_rows"]["left"] == ["z"]
         assert d["missing_columns"] == {"m": "both"}
         assert d["columns"]["bad"]["n_differences"] == 1
+        assert d["columns"]["bad"]["n_populated_either"] == 1
+        assert "n_compared" not in d["columns"]["bad"]
+        assert d["n_rows"] == 1
+        assert d["warnings"] == {"all_empty_rows": {}}
 
 
 class TestWrite:

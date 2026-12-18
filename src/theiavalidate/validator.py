@@ -31,6 +31,8 @@ class Validator:
         *,
         left_name: str = "table1",
         right_name: str = "table2",
+        left_label: str | None = None,
+        right_label: str | None = None,
     ) -> ComparisonResult:
         # Align the tables to be compared
         aligned = align(left_df, right_df, self.config)
@@ -48,6 +50,11 @@ class Validator:
             columns=columns,
             left_name=left_name,
             right_name=right_name,
+            left_label=left_label,
+            right_label=right_label,
+            all_empty_rows=_all_empty_rows(columns),
+            raw_left=aligned.left,
+            raw_right=aligned.right,
             rows_only_left=aligned.rows_only_left,
             rows_only_right=aligned.rows_only_right,
             columns_only_left=aligned.columns_only_left,
@@ -72,6 +79,29 @@ class Validator:
         return series.mask(series.isin(na_values))
 
 
+def _all_empty_rows(columns: dict[str, ColumnResult]) -> dict:
+    """Shared rows with no value in any compared column, per table: usually a
+    sample that failed in that run. Returns key -> "left"|"right"|"both"."""
+    if not columns:
+        return {}
+    any_left = pd.concat(
+        [c.populated_left for c in columns.values()], axis=1
+    ).any(axis=1)
+    any_right = pd.concat(
+        [c.populated_right for c in columns.values()], axis=1
+    ).any(axis=1)
+    out = {}
+    for key in any_left.index:
+        empty_left, empty_right = not any_left[key], not any_right[key]
+        if empty_left and empty_right:
+            out[key] = "both"
+        elif empty_left:
+            out[key] = "left"
+        elif empty_right:
+            out[key] = "right"
+    return out
+
+
 def compare_tables(
     left_df: pd.DataFrame,
     right_df: pd.DataFrame,
@@ -79,8 +109,15 @@ def compare_tables(
     *,
     left_name: str = "table1",
     right_name: str = "table2",
+    left_label: str | None = None,
+    right_label: str | None = None,
 ) -> ComparisonResult:
     """One-call shortcut for `Validator(config).compare(...)`."""
     return Validator(config).compare(
-        left_df, right_df, left_name=left_name, right_name=right_name
+        left_df,
+        right_df,
+        left_name=left_name,
+        right_name=right_name,
+        left_label=left_label,
+        right_label=right_label,
     )

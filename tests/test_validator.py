@@ -111,7 +111,7 @@ class TestEndToEnd:
         # 'a'/'d' are exclusive; only the shared keys b, c get compared.
         result = self._result()
         assert list(result.columns["taxon"].passed.index) == ["b", "c"]
-        assert result.columns["taxon"].n_compared == 2
+        assert result.columns["taxon"].n_rows == 2
 
     def test_exclusive_rows_recorded(self):
         result = self._result()
@@ -140,6 +140,78 @@ class TestEndToEnd:
         assert d["missing_columns"] == {"absent": "both"}
         assert d["columns"]["len"]["n_differences"] == 2
         assert d["columns"]["taxon"]["n_differences"] == 1
+
+
+class TestPopulatedAndEmptyRows:
+    def _result(self):
+        # a: full in both; b: empty everywhere in right; c: empty in both;
+        # d: one value in left only
+        left = pd.DataFrame(
+            {"id": ["a", "b", "c", "d"], "x": ["1", "2", "", "NA"], "y": ["1", "", "", "5"]}
+        )
+        right = pd.DataFrame(
+            {"id": ["a", "b", "c", "d"], "x": ["1", "", "NA", ""], "y": ["1", "", "", ""]}
+        )
+        cfg = _cfg({"x": {"method": "exact"}, "y": {"method": "exact"}}, key="id")
+        return compare_tables(left, right, cfg)
+
+    def test_populated_counts_exclude_na(self):
+        x = self._result().columns["x"]
+        assert x.n_rows == 4
+        assert (x.n_populated_left, x.n_populated_right, x.n_populated_either) == (2, 1, 2)
+
+    def test_empty_in_both_passes(self):
+        x = self._result().columns["x"]
+        assert bool(x.passed["c"])
+
+    def test_all_empty_rows(self):
+        result = self._result()
+        assert result.all_empty_rows == {"b": "right", "c": "both", "d": "right"}
+
+    def test_labels_flow_through(self):
+        left = pd.DataFrame({"id": ["a"], "x": ["1"]})
+        result = compare_tables(
+            left, left, _cfg({"x": {"method": "exact"}}, key="id"),
+            left_name="run1.tsv", right_name="run2.tsv",
+            left_label="v1", right_label="v2",
+        )
+        assert (result.left_label, result.right_label) == ("v1", "v2")
+        assert result.left_name == "run1.tsv"
+
+
+class TestRawDifferences:
+    def test_shows_exact_mismatches_the_method_passed(self):
+        left = pd.DataFrame(
+            {"id": ["a", "b", "c"], "len": ["100", "100", "5"], "g": ["x,y", "NA", "z"]}
+        )
+        right = pd.DataFrame(
+            {"id": ["a", "b", "c"], "len": ["100.5", "100", "5"], "g": ["y,x", "", "z"]}
+        )
+        cfg = _cfg(
+            {
+                "len": {"type": "float", "method": "percent_diff", "threshold": 0.01},
+                "g": {"method": "exact", "type": "set[str]", "delimiter": ","},
+            },
+            key="id",
+        )
+        result = compare_tables(left, right, cfg, left_label="v1", right_label="v2")
+        assert result.passed  # within threshold, same set, NA == empty
+        raw = result.raw_differences_df()
+        assert list(raw.index) == ["a", "b"]  # c is an exact match everywhere
+        assert raw.loc["a", ("len", "v1")] == "100"
+        assert raw.loc["a", ("len", "v2")] == "100.5"
+        assert raw.loc["a", ("g", "v2")] == "y,x"
+        assert raw.loc["b", ("g", "v1")] == "NA"
+        assert pd.isna(raw.loc["b", ("len", "v1")])  # matched cell left blank
+
+    def test_written_only_when_raw_values_differ(self, tmp_path):
+        same = pd.DataFrame({"id": ["a"], "x": ["1"]})
+        cfg = _cfg({"x": {"method": "exact"}}, key="id")
+        compare_tables(same, same, cfg).write(str(tmp_path), prefix="t")
+        assert not (tmp_path / "t_differences_raw.tsv").exists()
+        other = pd.DataFrame({"id": ["a"], "x": ["1.0"]})
+        compare_tables(same, other, cfg).write(str(tmp_path), prefix="t")
+        assert (tmp_path / "t_differences_raw.tsv").exists()
 
 
 class TestValidatorClass:
