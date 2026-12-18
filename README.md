@@ -1,59 +1,71 @@
-# theiavalidate
+# TheiaValidate
 
-Theiavalidate v2 is meant to be a config driven comparison of two tabular pipeline outputs with the configuration specified in a YAML file. The configuration file defines the columns to compare and the comparison methods to use. The idea is to make it easy to compare two tabular pipeline outputs without writing custom comparison scripts. While we mainly use this for validation, there are areas outside of validation that require comparsison of pipeline outputs.
+TheiaValidate compares two TSV files using a YAML configuration file.
 
-> v2 rewrite. Requires Python ≥ 3.12.
+The configuration defines which columns to compare amd their respective comparison method. TheiaValidate is mainly used to validate new releases of the [Public Health Bioinformatics (PHB)](https://github.com/theiagen/public_health_bioinformatics) workflows, but it works for any two tables that share a sample key.
+
+Requires Python 3.12 or later.
 
 ## Install
 
 ```bash
-uv sync  
+uv sync
 # or
 pip install .
 ```
 
-PDF output (`--pdf`) also needs the `wkhtmltopdf`.
+PDF output (`--pdf`) also requires [wkhtmltopdf](https://wkhtmltopdf.org/).
 
 ## Run
 
-Use a named **preset** or a custom `--config` YAML. Tables are joined on a key
-column; because Terra names it `entity:<table>_id`, you can pass the
-key(s) at run time:
+Each run needs a config and a join key.
+
+The config is either a named preset (`--preset`) or your own YAML file (`--config`).
+
+The join key is the column both tables use to identify samples. If the key is different between the tables, you must set this value with `--key1`/`key2` (these override any key set in the config).
 
 ```bash
+# compare two Terra tables with the TheiaProk Illumina PE preset
 theiavalidate validate TABLE1.tsv TABLE2.tsv --preset theiaprok_pe \
-  --key1 entity:<table1>_id --key2 entity:<table2>_id
+  --key1 entity:<table1>_id --key2 entity:<table2>_id \
+  --label1 v4-2-0 --label2 v4-1-0 --outdir out --prefix theiaprok_pe --pdf
+
+# compare with a custom config that already sets the key
+theiavalidate validate TABLE1.tsv TABLE2.tsv --config my.yaml
 ```
 
-- `--key1/--key2` — per-table key when the columns differ (`key1` = TABLE1).
-- `--key` — single key column shared by both tables.
-- CLI keys override any key set in the config.
+Presets are not bundled with this package. By default, `--preset <name>` downloads `<name>.yaml` from the [PHB repo](https://github.com/theiagen/public_health_bioinformatics/tree/main/tests/config/theiavalidate) and caches it under `~/.cache/theiavalidate`. Use `--preset-dir` to read presets from a local directory instead (the preset name is the filename without its `.yaml` or `.yml` extension). See [Presets](#presets) for the available names and [CLI options](#cli-options) for every flag.
 
-Presets are not bundled with the package. `--preset <name>` is resolved either
-from a local directory you provide, or (by default) downloaded from the
-[theiagen/public_health_bioinformatics](https://github.com/theiagen/public_health_bioinformatics/tree/main/tests/config/theiavalidate)
-repo and cached under `~/.cache/theiavalidate`:
+### CLI options
 
-```bash
-# download theiaprok_pe.yaml from the repo (cached for later runs)
-theiavalidate validate TABLE1.tsv TABLE2.tsv --preset theiaprok_pe
+| option | description |
+|---|---|
+| `--version` | Prints the version of TheiaValidate |
+| `--help` | Prints the help message |
+| `validate` | main command to perform the validation; see below |
 
-# resolve theiaprok_pe.yaml from a local directory instead
-theiavalidate validate TABLE1.tsv TABLE2.tsv --preset theiaprok_pe --preset-dir ./presets
-```
+#### validate
 
-- `--preset-dir DIR` — local folder of preset YAMLs; skips the download.
-- `--preset-ref REF` — git branch/tag/commit to download from (default `main`).
-- `--refresh` — re-download instead of using the cached copy.
+| option | description |
+|---|---|
+| `TABLE1` `TABLE2` | The two TSV files to compare (positional). |
+| `--config` | Path to a YAML config. Use either `--config` or `--preset`, not both. |
+| `--preset` | Named workflow preset, e.g. `theiaprok_pe`. Resolved from `--preset-dir` if given, otherwise downloaded from the PHB repo and cached. |
+| `--preset-dir` | Local directory of preset YAMLs to resolve `--preset` against (skips the download). Only applies with `--preset`. |
+| `--preset-ref` | Git branch, tag, or commit to download presets from (default `main`). |
+| `--refresh` | Re-download a cached preset instead of reusing the cached copy. Only applies with `--preset`. |
+| `--key` | Join key column shared by both tables. Overrides the key in the config or preset. |
+| `--key1` | Join key column in TABLE1. Overrides the config or preset; use with `--key2`. |
+| `--key2` | Join key column in TABLE2. Overrides the config or preset; use with `--key1`. |
+| `--outdir` | Directory for output files (default `.`). |
+| `--prefix` | Output filename prefix (default `theiavalidate`). |
+| `--title` | Report title, e.g. `TheiaProk Illumina PE v4.1.0 vs v4.2.0`. Shown above the table names in the HTML and PDF reports. |
+| `--label1` | Short name for TABLE1 in column headers, e.g. `v4-1-0` (default: TABLE1's filename). |
+| `--label2` | Short name for TABLE2 in column headers, e.g. `v4-2-0` (default: TABLE2's filename). Must differ from TABLE1's label. |
+| `--html/--no-html` | Write an HTML report (default on). |
+| `--pdf` | Also write a PDF report (requires `wkhtmltopdf`). |
 
-Custom config and other options:
-
-```bash
-theiavalidate validate a.tsv b.tsv --config my.yaml \
-  --outdir out --prefix run1 --pdf -
-```
-
-`--outdir` (default `.`), `--prefix`, `--html/--no-html` (default on), `--pdf`,
+`validate` exits with status 1 when differences are found.
 
 ### Python API
 
@@ -91,7 +103,7 @@ columns:
   assembly_length:
     type: float
     any_of:               # passes if EITHER branch passes
-      - method: percent_diff 
+      - method: percent_diff
         threshold: 0.01
       - method: range
         threshold: 500
@@ -112,25 +124,28 @@ columns:
 - `all_of`: list of `method` branches; a cell passes only if **every** branch passes
 - `delimiter`: custom delimiter for `method: exact` with `type: set[str]`; give a list (e.g. `[",", ";"]`) to split on any of several
 
-## Methods
+## Comparison Methods
 
 | method | use | notes |
 |---|---|---|
 | `exact` | equality | any type; `set[str]` → set equality |
 | `percent_diff` | numeric within % | `threshold` as fraction (0.01 = 1%); scalar numeric only |
 | `range` | numeric/date within absolute delta | `threshold` in value units (days for dates); scalar only |
-| `ignore` | skip | always passes, in case we want to keep a column in the config, but for the comparison we want to skip it |
+| `ignore` | skip | always passes; keeps a column in the config without comparing it |
 | `file_exact` | file content equality | md5 of local path or `gs://`/`s3://` URI |
 
-Where both cells are null, they match. Where one is null we get a mismatch. Combine methods with `any_of` (OR) or `all_of` (AND).
+Cells that are null in both tables match. A cell that is null in only one table is a mismatch. Combine methods with `any_of` (OR) or `all_of` (AND).
 
 ## Output
 
 Under `--outdir`:
 
-- `<prefix>_summary.tsv` — per-column method, rows compared, differences
-- `<prefix>_differences.tsv` — differing rows with both values
-- `<prefix>_report.html` / `.pdf` — renderd report
+- `<prefix>_summary.tsv` — per-column method, `n_rows` (samples in both tables), `n_populated_left`/`n_populated_right`/`n_populated_either` (cells with a value), and `n_differences`
+- `<prefix>_differences.tsv` — differing rows after comparisons with both values 
+- `<prefix>_differences_raw.tsv` — original values wherever the two tables are not an exact string match, including differences within a threshold (e.g. set reordering, small numeric drift, `NA` vs empty); written only when such differences exist
+- `<prefix>_report.html` / `.pdf` — rendered report
+
+Cells empty in both tables pass but are not counted as populated. The HTML report also lists samples that are empty in every compared column of either table in a Warnings section (usually a sample that failed in that run).
 
 ## Presets
 
@@ -144,17 +159,6 @@ repo (not bundled with this package), named `<workflow>_<readtype>`:
 `--preset <name>` downloads `<name>.yaml` from there (cached under
 `~/.cache/theiavalidate`), or resolves it from a local `--preset-dir`.
 
-## Test inputs
-Find phb test inputs in tests/phb/*, and use test_run.sh as the driver
+## Development
 
-
-## Developer Notes
-
-For this first round I focused on taking the methods that existed in the v1 version and moving them over to the new format. However, there are certain things I haven't made decisions on yet. For example container types like set/list can only be split and compared as `exact`. The reason for this is because we can't trust the data between two different workflow versions will capture the data the same way. So how do we best handle container types like set/list on a more granular level? Or is checking for equality enough? 
-
-For now the expected input is a TSV file, but with bioforklift we could pull the table down directly. I think that's an easy addition. Functionality is more important right now. 
-
-But generally, what other methods do we want to add? Is there nuance that isn't being capture here. I mostly transitioned known methods from v1 to the new format, but there are certainly more to add.
-
-
-Please review carefully, my eyes burn.
+Example PHB inputs live in `tests/phb/`, and `test_run.sh` runs a TheiaProk comparison against them. 
